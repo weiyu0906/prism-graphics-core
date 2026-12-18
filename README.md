@@ -1,13 +1,27 @@
 # Prism Graphics Core
 
-這是我在台大 CVSD HW2 用 Verilog 做的 3D 圖形核心。給它頂點、三角形索引和轉換矩陣，它會把三角形投影到畫面上，找出被蓋到的像素，再寫進 framebuffer。這裡放的是我最後交出去的 V4 設計。
+Prism Graphics Core is a fixed-function 3D triangle renderer written in Verilog. It transforms indexed meshes from object space to screen space, rasterizes the triangles, and writes covered pixels to an external framebuffer. I built it for Computer-Aided VLSI System Design at National Taiwan University. This repository contains the submitted V4 design.
 
-```text
-頂點轉換 → 三角形組裝 → 8 組平行光柵化 → 像素去重 → framebuffer
+## Architecture
+
+```mermaid
+flowchart LR
+    V[Vertex memory] --> T[FP32 vertex transform]
+    T --> G[Triangle assembly and setup]
+    I[Index memory] --> G
+    G --> R[Eight rasterization contexts]
+    R --> W[Pixel filtering and write queue]
+    W --> F[Framebuffer]
 ```
 
-我把頂點轉換、三角形組裝和光柵化疊在一起跑，讓前面準備下一個三角形的同時，後面還能繼續算像素。外部 framebuffer 每拍只能寫一個像素，所以碰到重疊的三角形，我會先在後端過濾已經送去寫入的像素。如果能確定剩下的三角形畫不出新像素，就停止發新工作，等前面已經送出去的工作收完。
+The core overlaps vertex transformation, triangle assembly, and rasterization. Eight rasterization contexts can work on separate triangles while a single writer commits at most one pixel per cycle. Because every covered pixel receives the same color, the backend can filter redundant writes from overlapping triangles. When the core can establish that the remaining work adds no new pixels, it stops issuing work and drains outstanding operations before asserting `finish`.
 
-[rtl/core.v](rtl/core.v) 是整顆核心的入口。頂點轉換用到 Synopsys DesignWare 的 FP32 加、減、乘、除，想跑模擬需要自行準備有授權的 DesignWare 模型、記憶體模型和 testbench，並把 `rtl/` 加進 include 搜尋路徑。
+## Integration
 
-最後成績是 **100 分**，官方七組測資全過，總共 **581,795 cycles**。每組的數字放在 [成果.md](成果.md)。
+The `core` module connects to separate vertex, index, and framebuffer memory interfaces. It receives the viewport dimensions, primitive counts, and transformation matrices through its input ports. See [rtl/core.v](rtl/core.v) for the top-level interface.
+
+For simulation, add `rtl/` to the include search path and supply a testbench, compatible memory models, and licensed Synopsys DesignWare models for `DW_fp_add`, `DW_fp_sub`, `DW_fp_mult`, and `DW_fp_div`.
+
+## Results
+
+The submitted design scored **100/100**, passing all seven official patterns in **581,795 cycles** and earning **20/20** performance points. See [RESULTS.md](RESULTS.md) for the cycle count of each pattern and the grading threshold.
